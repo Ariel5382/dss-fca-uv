@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DSS Gestión Académica | FCA - UV Región Xalapa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            uvblue: {
+              50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd',
+              500: '#2563eb', 600: '#18529D', 700: '#134280', 800: '#0f3466', 900: '#0b254a'
+            },
+            uvgreen: {
+              50: '#ecfdf5', 100: '#d1fae5', 200: '#a7f3d0', 300: '#6ee7b7',
+              500: '#28AD56', 600: '#1f8f46', 700: '#177036', 800: '#115429'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Pantalla de Inicio de Sesión (MySQL) -->
+  <div id="login-overlay" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+
+       <div class="flex items-center justify-center gap-4 mb-4">
+         <img src="img/logo-uv.png" alt="Universidad Veracruzana"
+          class="h-11 w-auto object-contain" />
+         <div class="h-8 w-px bg-slate-200"></div>
+         <img src="img/Logo-rama.png" alt="Logo Institucional"
+               class="h-11 w-auto object-contain" />
+      </div>
+
+      <div class="bg-uvblue-900 text-white pt-5 pb-4 px-5 text-center">
+        <div class="inline-block mb-3 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-semibold text-blue-100">
+          ¡Hola! Liz y Lucio te dan la bienvenida
+        </div>
+
+        <div class="flex items-end justify-center gap-4 mb-2">
+          <!-- Liz (Halcón UV desde mascots.js) -->
+          <div class="flex flex-col items-center mascot-float">
+            <div class="relative">
+              <div id="login-mascot-liz"></div>
+              <span class="mascot-wave absolute -top-1 -left-2 text-xl drop-shadow" title="Liz saluda">👋</span>
+            </div>
+            <span class="text-[11px] font-bold text-emerald-300 mt-1">Liz</span>
+          </div>
+
+          <!-- Escudo UV central -->
+          <div class="mb-6">
+            <div class="w-11 h-11 mx-auto rounded-xl bg-white/10 border border-white/25 flex items-center justify-center font-black text-base shadow-inner">
+              UV
+            </div>
+          </div>
+
+          <!-- Lucio (Halcón UV desde mascots.js) -->
+          <div class="flex flex-col items-center mascot-float" style="animation-delay: 0.4s;">
+            <div class="relative">
+              <div id="login-mascot-lucio"></div>
+              <span class="mascot-wave absolute -top-1 -right-2 text-xl drop-shadow" style="animation-delay: 0.3s;" title="Lucio saluda">👋</span>
+            </div>
+            <span class="text-[11px] font-bold text-blue-200 mt-1">Lucio</span>
+          </div>
+        </div>
+
+        <h1 class="text-lg font-black tracking-tight">DSS Centros de Cómputo</h1>
+        <p class="text-xs text-blue-200 mt-0.5">Facultad de Contaduría y Administración · Xalapa</p>
+      </div>
+      
+      <!-- Mascotas Liz y Lucio saludando -->
+<div class="flex items-end justify-center gap-4 mb-4">
+  <div class="flex flex-col items-center">
+    <div id="login-mascot-liz" class="w-20 h-20 mascot-wave"></div>
+    <span class="mt-1 px-2 py-0.5 rounded-full bg-uvblue-100 text-uvblue-800 text-[10px] font-bold">Liz</span>
+  </div>
+
+  <div class="self-center px-3 py-2 rounded-2xl bg-uvgreen-50 border border-uvgreen-200 text-center shadow-sm">
+    <p class="text-xs font-black text-uvblue-900">¡Hola, Halcón!</p>
+    <p class="text-[11px] text-slate-600">Bienvenido a la FCA - UV</p>
+  </div>
+
+  <div class="flex flex-col items-center">
+    <div id="login-mascot-lucio" class="w-20 h-20 mascot-wave mascot-wave-delay"></div>
+    <span class="mt-1 px-2 py-0.5 rounded-full bg-uvgreen-100 text-uvgreen-800 text-[10px] font-bold">Lucio</span>
+  </div>
+       </div>
+
+      <form onsubmit="app.handleLogin(event)" class="p-6 space-y-4 text-xs">
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">Matrícula / No. Personal o Correo UV</label>
+          <input id="login-id" type="text" required placeholder="Ej. S22014001 o correo@uv.mx"
+            class="w-full p-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-uvblue-500 outline-none" />
+        </div>
+
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">Contraseña</label>
+          <input id="login-pass" type="password" required placeholder="••••••••"
+            class="w-full p-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-uvblue-500 outline-none" />
+        </div>
+
+        <div id="login-error" class="hidden p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 font-semibold text-center"></div>
+
+        <button type="submit" id="login-btn"
+          class="w-full py-2.5 bg-uvgreen-600 hover:bg-uvgreen-700 text-white font-bold rounded-xl shadow-sm transition">
+          Iniciar Sesión
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Banner Superior Llamativo de Notificaciones (Exclusivo Servicio Social) -->
+  <div id="ss-top-alert-banner" class="hidden sticky top-0 z-50 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 text-white shadow-lg border-b-2 border-amber-300">
+    <div class="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="flex h-3 w-3 relative">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-80"></span>
+          <span class="relative inline-flex rounded-full h-3 w-3 bg-white"></span>
+        </span>
+        <div id="ss-top-alert-text" class="text-sm font-semibold"></div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="app.setTab('tickets')" class="px-3 py-1 bg-white text-rose-700 font-bold text-xs rounded-lg shadow hover:bg-amber-50 transition">
+          Atender Ahora →
+        </button>
+        <button onclick="app.dismissTopAlert()" class="px-2 py-1 text-white/90 hover:text-white text-xs font-semibold">
+          Ocultar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Encabezado Institucional -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-uvblue-600 text-white flex items-center justify-center font-black text-lg shadow-sm border-2 border-uvgreen-500">
+          UV
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-extrabold text-uvblue-900 tracking-tight">
+              DSS <span class="text-uvgreen-600">Gestión Académica</span>
+            </h1>
+            <span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-uvblue-100 text-uvblue-700">FCA - UV</span>
+          </div>
+          <p class="text-xs text-slate-500">Facultad de Contaduría y Administración, Región Xalapa</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+  <img src="img/logo-uv.png" alt="Universidad Veracruzana"
+    class="h-9 sm:h-10 w-auto object-contain shrink-0" />
+
+  <div class="h-7 w-px bg-slate-200"></div>
+
+  <img src="img/Logo-rama.png" alt="Logo Institucional"
+    class="h-9 sm:h-10 w-auto object-contain shrink-0" />
+
+  <div class="hidden sm:block h-8 w-px bg-slate-200"></div>
+
+  <div>
+    <div class="flex items-center gap-2">
+      <h1 class="text-sm sm:text-base font-black text-uvblue-900">
+        DSS <span class="text-uvgreen-600">Gestión Académica</span>
+      </h1>
+      <span class="px-2 py-0.5 rounded-full bg-uvblue-50 text-uvblue-700 text-[10px] font-bold">FCA - UV</span>
+    </div>
+    <p class="text-[11px] text-slate-500">Facultad de Contaduría y Administración, Región Xalapa</p>
+  </div>
+</div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-2">
+          <label for="role-selector" class="text-xs font-semibold text-slate-500">Perfil:</label>
+          <select id="role-selector" onchange="app.changeRole(this.value)"
+            class="px-3 py-1.5 text-sm font-semibold bg-slate-50 border border-slate-300 rounded-xl text-uvblue-900 focus:ring-2 focus:ring-uvblue-500 outline-none">
+            <option value="Admin">Docente Encargado (Admin)</option>
+            <option value="Docente">Docente</option>
+            <option value="ServicioSocial">Servicio Social</option>
+            <option value="Estudiante">Estudiante</option>
+          </select>
+        </div>
+
+
+        <button id="btn-academic-report" onclick="app.openAcademicReport()"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-uvblue-600 hover:bg-uvblue-700 text-white text-xs font-bold rounded-xl shadow-sm transition">
+          <i data-lucide="file-text" class="w-4 h-4"></i>
+          Reporte Académico
+        </button>
+
+        <button onclick="app.logout()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs border border-red-200">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          Salir
+        </button>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- Barra de Navegación por Rol -->
+  <nav class="max-w-7xl w-full mx-auto px-4 pt-4">
+    <div id="main-nav-tabs" class="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap gap-1.5">
+      <!-- Renderizado dinámicamente según rol -->
+    </div>
+  </nav>
+
+  <!-- Contenedor Principal de Vistas -->
+  <main class="max-w-7xl w-full mx-auto px-4 py-5 flex-1">
+    <section id="view-dashboard" class="view-section hidden"></section>
+    <section id="view-portal" class="view-section hidden"></section>
+    <section id="view-inventory" class="view-section hidden"></section>
+    <section id="view-simulator" class="view-section hidden"></section>
+    <section id="view-olap" class="view-section hidden"></section>
+    <section id="view-tickets" class="view-section hidden"></section>
+    <section id="view-knowledge" class="view-section hidden"></section>
+    <section id="view-users" class="view-section hidden"></section>
+    <section id="view-decisions" class="view-section hidden"></section>
+    <section id="view-teacher-tickets" class="view-section hidden"></section>
+    <section id="view-teacher-history" class="view-section hidden"></section>
+    <section id="view-profile" class="view-section hidden"></section>
+  </main>
+
+  <!-- Toast de Notificación -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2"></div>
+
+  <!-- Modal Reporte Académico -->
+  <div id="academic-report-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200">
+      <div class="bg-uvblue-600 text-white px-6 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-lg">Dictamen y Reporte Académico DSS</h3>
+          <p class="text-xs text-uvblue-100">Facultad de Contaduría y Administración — UV Región Xalapa</p>
+        </div>
+        <button onclick="app.closeAcademicReport()" class="text-white/80 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+      <div id="academic-report-body" class="p-6 max-h-[70vh] overflow-y-auto text-sm space-y-4"></div>
+      <div class="px-6 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+       <button onclick="window.print()"
+          class="inline-flex items-center gap-1.5 px-4 py-2 bg-uvgreen-600 hover:bg-uvgreen-700 text-white text-xs font-bold rounded-xl">
+          <i data-lucide="printer" class="w-4 h-4"></i>
+          Imprimir / Guardar PDF
+        </button>
+        <button onclick="app.closeAcademicReport()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold rounded-xl">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="mt-auto border-t border-slate-200 bg-white py-3 text-center text-xs text-slate-500">
+    DSS Centros de Cómputo FCA - Universidad Veracruzana, Región Xalapa 
+    
+  </footer>
+
+  <!-- Scripts Modulares -->
+  <script src="js/data.js"></script>
+  <script src="js/mascots.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
