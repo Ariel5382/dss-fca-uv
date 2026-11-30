@@ -2,6 +2,7 @@ import io
 import os
 import uuid
 from datetime import datetime
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, send_file, send_from_directory
@@ -40,15 +41,27 @@ app = Flask(__name__, static_folder='.', static_url_path='')
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-secret-key-dss-fca-uv-2026')
 CORS(app)
 
-# Configuración de conexión a MySQL desde .env
-DB_CONFIG = {
-    'host': os.getenv('MYSQL_HOST', 'localhost'),
-    'port': int(os.getenv('MYSQL_PORT', '3306')),
-    'user': os.getenv('MYSQL_USER', 'root'),
-    'password': os.getenv('MYSQL_PASSWORD', 'ARIEL5382'),
-    'database': os.getenv('MYSQL_DATABASE', 'dss_fca_uv'),
-    'charset': 'utf8mb4'
-}
+# Configuración de conexión a MySQL (prioriza DATABASE_URL de EthioDeploy)
+_db_url = os.getenv('DATABASE_URL', '').strip()
+if _db_url:
+    _parsed = urlparse(_db_url)
+    DB_CONFIG = {
+        'host': _parsed.hostname,
+        'port': _parsed.port or 3306,
+        'user': _parsed.username,
+        'password': _parsed.password,
+        'database': _parsed.path.lstrip('/'),
+        'charset': 'utf8mb4'
+    }
+else:
+    DB_CONFIG = {
+        'host': os.getenv('MYSQL_HOST', 'localhost'),
+        'port': int(os.getenv('MYSQL_PORT', '3306')),
+        'user': os.getenv('MYSQL_USER', 'root'),
+        'password': os.getenv('MYSQL_PASSWORD', 'ARIEL5382'),
+        'database': os.getenv('MYSQL_DATABASE', 'dss_fca_uv'),
+        'charset': 'utf8mb4'
+    }
 
 ESTATUS_EQUIPO_VALIDOS = {'Disponible', 'Ocupada', 'Mantenimiento', 'Baja'}
 ESTATUS_TICKET_VALIDOS = {'Sin atender', 'Atendiendo', 'Atendido (Por validar)', 'Finalizado'}
