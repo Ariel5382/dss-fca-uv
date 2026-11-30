@@ -2897,6 +2897,27 @@ const app = {
       return;
     }
 
+    // Cargar exclusivamente los datos del usuario autenticado en sesión
+function cargarMiPerfil() {
+    const sesion = JSON.parse(localStorage.getItem('dss_usuario_sesion') || 'null');
+    if (!sesion || !sesion.id) return;
+
+    // Si existe algún selector de usuarios en el DOM, ocultarlo y vaciarlo
+    const selectOtroUsuario = document.querySelector('#perfil-usuario-select, select[data-perfil-selector]');
+    if (selectOtroUsuario) {
+        selectOtroUsuario.innerHTML = '';
+        selectOtroUsuario.style.display = 'none';
+    }
+
+    // Rellenar los campos solo con los datos del usuario logueado
+    document.getElementById('perfil-nombre').value = sesion.nombre || '';
+    document.getElementById('perfil-matricula').value = sesion.matricula || '';
+    document.getElementById('perfil-programa').value = sesion.programa_educativo || '';
+    document.getElementById('perfil-rol').value = sesion.rol || '';
+    document.getElementById('perfil-seccion').value = sesion.seccion || '';
+    document.getElementById('perfil-horario').value = sesion.horario || '';
+}
+
     root.innerHTML = `
       <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm max-w-2xl mx-auto space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -3123,6 +3144,14 @@ document.addEventListener('DOMContentLoaded', () => {
       submitBtn.onclick = (e) => app.handleLogin(e);
     }
   }
+
+  function limpiarCachePerfiles() {
+    // Eliminar cualquier lista de usuarios guardada previamente en el navegador
+    localStorage.removeItem('usuarios');
+    localStorage.removeItem('dss_usuarios');
+    localStorage.removeItem('dss_usuario_sesion');
+    sessionStorage.clear();
+}
 
   document.querySelectorAll('button').forEach((btn) => {
     if (btn.textContent.trim().includes('Salir') || btn.getAttribute('onclick')?.includes('logout')) {

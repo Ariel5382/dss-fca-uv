@@ -1791,39 +1791,61 @@ def get_olap():
 
 
 # 6. Actualizar Mi Perfil (solo seccion y contrasena)
-@app.route('/api/perfil/<int:user_id>', methods=['PUT'])
-def update_perfil(user_id):
-    data = request.get_json() or {}
-    seccion = data.get('seccion') or None
-    password = data.get('password', '').strip()
+@app.route('/api/perfil', methods=['PUT', 'POST'])
+def actualizar_mi_perfil():
+    usuario_id_sesion = session.get('usuario_id')
+    if not usuario_id_sesion:
+        return jsonify({'ok': False, 'error': 'Sesión no válida o expirada'}), 401
 
-    conn = None
-    cursor = None
+    datos = request.get_json(silent=True) or {}
+    # Forzar siempre el ID de la sesión activa (ignora cualquier ID enviado desde el frontend)
+    target_id = usuario_id_sesion
+
+    seccion = (datos.get('seccion') or '').strip() or None
+    horario = (datos.get('horario') or '').strip() or None
+    nueva_password = (datos.get('password') or '').strip()
+
+    if nueva_password and len(nueva_password) < 8:
+        return jsonify({'ok': False, 'error': 'La contraseña debe tener al menos 8 caracteres'}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
     try:
-        conn = get_db()
-        cursor = conn.cursor()
-        hashed_pw = generate_password_hash(password) if password else ''
-        cursor.execute("""
-            UPDATE Usuarios
-            SET seccion = %s,
-                password_hash = COALESCE(NULLIF(%s, ''), password_hash)
-            WHERE id = %s
-        """, (seccion, hashed_pw, user_id))
+        if nueva_password:
+            cursor.execute(
+                """
+                UPDATE Usuarios
+                SET seccion = %s, horario = %s, password_hash = %s
+                WHERE id = %s
+                """,
+                (seccion, horario, nueva_password, target_id)
+            )
+        else:
+            cursor.execute(
+                """
+                UPDATE Usuarios
+                SET seccion = %s, horario = %s
+                WHERE id = %s
+                """,
+                (seccion, horario, target_id)
+            )
         conn.commit()
-        return jsonify({'ok': True, 'message': 'Perfil actualizado en MySQL'})
-    except Error as e:
-        if conn and conn.is_connected():
-            conn.rollback()
-        return jsonify({'ok': False, 'error': str(e)}), 500
+        return jsonify({'ok': True, 'mensaje': 'Perfil actualizado correctamente'})
     finally:
-        if cursor:
-            cursor.close()
-        if conn and conn.is_connected():
-            conn.close()
-
+        cursor.close()
+        conn.close()
+    
 
 # 7. Iniciar Sesión (Login contra MySQL)
 @app.route('/api/login', methods=['POST'])
+
+from flask import session
+
+# Dentro de tu endpoint /api/login tras validar usuario y contraseña:
+session['usuario_id'] = usuario['id']
+session['rol'] = usuario['rol']
+
+
 def login():
     data = request.get_json() or {}
     identificador = data.get('identificador', '').strip().lower()
