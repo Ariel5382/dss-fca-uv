@@ -5,7 +5,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request, send_file, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory, session
 from flask_cors import CORS
 import mysql.connector
 from mysql.connector import Error
@@ -39,7 +39,9 @@ def guardar_credencial_imagen(file_obj):
 
 app = Flask(__name__, static_folder='.', static_url_path='')
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-secret-key-dss-fca-uv-2026')
-CORS(app)
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+CORS(app, supports_credentials=True)
 
 # Configuración de conexión a MySQL (prioriza DATABASE_URL de EthioDeploy)
 _db_url = os.getenv('DATABASE_URL', '').strip()
@@ -866,7 +868,7 @@ def create_reservacion():
         centros_ids = data.get('centros_ids') or []
         credencial_file = None
 
-    usuario_id = normalizar_usuario_id(data.get('usuario_id'))
+    usuario_id = normalizar_usuario_id(session.get('usuario_id') or data.get('usuario_id'))
     tipo_reserva = str(data.get('tipo_reserva') or 'Individual').strip()
     motivo = str(data.get('motivo') or '').strip()
     turno = str(data.get('turno') or obtener_turno_actual()).strip()
@@ -1042,7 +1044,7 @@ def create_reservacion():
 @app.route('/api/reservaciones/<int:reserva_id>/liberar', methods=['PUT'])
 def liberar_mi_reservacion(reserva_id):
     data = request.get_json(silent=True) or {}
-    usuario_id = normalizar_usuario_id(data.get('usuario_id'))
+    usuario_id = normalizar_usuario_id(session.get('usuario_id') or data.get('usuario_id'))
 
     if not usuario_id:
         return jsonify({'ok': False, 'error': 'Usuario autenticado no válido.'}), 400
@@ -1116,7 +1118,7 @@ def liberar_mi_reservacion(reserva_id):
 @app.route('/api/reservaciones/liberar-equipo/<int:equipo_id>', methods=['PUT'])
 def liberar_equipo(equipo_id):
     data = request.get_json(silent=True) or {}
-    liberado_por = normalizar_usuario_id(data.get('liberado_por'))
+    liberado_por = normalizar_usuario_id(session.get('usuario_id') or data.get('liberado_por'))
 
     conn = None
     cursor = None
@@ -1175,7 +1177,7 @@ def liberar_equipo(equipo_id):
 def liberar_centros():
     data = request.get_json(silent=True) or {}
     centros_ids = data.get('centros_ids') or []
-    liberado_por = normalizar_usuario_id(data.get('liberado_por'))
+    liberado_por = normalizar_usuario_id(session.get('usuario_id') or data.get('liberado_por'))
 
     if not isinstance(centros_ids, list) or not centros_ids:
         return jsonify({'ok': False, 'error': 'Selecciona al menos un Centro de Cómputo.'}), 400
@@ -1286,7 +1288,7 @@ def create_ticket():
     data = request.get_json(silent=True) or {}
     ubicacion = str(data.get('ubicacion') or '').strip()
     categoria = str(data.get('categoria') or 'General').strip()
-    creado_por_id = normalizar_usuario_id(data.get('creado_por_id'))
+    creado_por_id = normalizar_usuario_id(session.get('usuario_id') or data.get('creado_por_id'))
     rol_creador = str(data.get('rol_creador') or 'Admin').strip()
     docente_solicitante = str(data.get('docente_solicitante') or '').strip()
     importancia = str(data.get('importancia') or 'Media').strip()
@@ -1358,7 +1360,7 @@ def create_ticket():
 @app.route('/api/tickets/<int:ticket_id>/tomar', methods=['PUT'])
 def tomar_ticket(ticket_id):
     data = request.get_json(silent=True) or {}
-    atendido_por_id = normalizar_usuario_id(data.get('atendido_por_id'))
+    atendido_por_id = normalizar_usuario_id(session.get('usuario_id') or data.get('atendido_por_id'))
     if not atendido_por_id:
         return jsonify({'ok': False, 'error': 'Identificador de Servicio Social no válido.'}), 400
 
@@ -1401,7 +1403,7 @@ def tomar_ticket(ticket_id):
 def atender_ticket(ticket_id):
     data = request.get_json(silent=True) or {}
     trabajo_realizado = str(data.get('trabajo_realizado') or '').strip()
-    atendido_por_id = normalizar_usuario_id(data.get('atendido_por_id'))
+    atendido_por_id = normalizar_usuario_id(session.get('usuario_id') or data.get('atendido_por_id'))
 
     if not trabajo_realizado:
         return jsonify({'ok': False, 'error': 'Describe el trabajo realizado antes de reportar.'}), 400
@@ -1584,7 +1586,7 @@ def create_reporte_preventivo():
     data = request.get_json(silent=True) or {}
     ubicacion = str(data.get('ubicacion') or '').strip()
     condiciones = str(data.get('condiciones') or '').strip()
-    reportado_por_id = normalizar_usuario_id(data.get('reportado_por_id'))
+    reportado_por_id = normalizar_usuario_id(session.get('usuario_id') or data.get('reportado_por_id'))
 
     if not ubicacion or not condiciones:
         return jsonify({'ok': False, 'error': 'Ubicación y condiciones son obligatorias.'}), 400
@@ -1626,7 +1628,7 @@ def create_reporte_preventivo():
 @app.route('/api/preventivos/<int:rep_id>/atender', methods=['PUT'])
 def atender_reporte_preventivo(rep_id):
     data = request.get_json(silent=True) or {}
-    atendido_por_id = normalizar_usuario_id(data.get('atendido_por_id'))
+    atendido_por_id = normalizar_usuario_id(session.get('usuario_id') or data.get('atendido_por_id'))
 
     conn = None
     cursor = None
@@ -1702,7 +1704,7 @@ def create_historico_solucion():
     ocurrencia_previa = str(data.get('ocurrencia_previa') or '').strip()
     solucion_aplicada = str(data.get('solucion_aplicada') or '').strip()
     sugerencias = str(data.get('sugerencias_paso_a_paso') or '').strip()
-    creado_por_id = normalizar_usuario_id(data.get('creado_por_id'))
+    creado_por_id = normalizar_usuario_id(session.get('usuario_id') or data.get('creado_por_id'))
     palabras_clave = str(data.get('palabras_clave') or f"{categoria} {titulo}").strip().lower()
 
     if not categoria or not titulo or not ocurrencia_previa or not solucion_aplicada or not sugerencias:
@@ -1790,62 +1792,63 @@ def get_olap():
             conn.close()
 
 
-# 6. Actualizar Mi Perfil (solo seccion y contrasena)
+# 6. Actualizar Mi Perfil (solo la propia cuenta autenticada en sesión)
 @app.route('/api/perfil', methods=['PUT', 'POST'])
-def actualizar_mi_perfil():
-    usuario_id_sesion = session.get('usuario_id')
+@app.route('/api/perfil/<int:target_user_id>', methods=['PUT', 'POST'])
+def actualizar_mi_perfil(target_user_id=None):
+    usuario_id_sesion = normalizar_usuario_id(session.get('usuario_id'))
     if not usuario_id_sesion:
-        return jsonify({'ok': False, 'error': 'Sesión no válida o expirada'}), 401
+        return jsonify({'ok': False, 'error': 'Tu sesión expiró. Vuelve a iniciar sesión para modificar tu perfil.'}), 401
+
+    if target_user_id is not None and int(target_user_id) != usuario_id_sesion:
+        return jsonify({'ok': False, 'error': 'No tienes permiso para modificar los datos o contraseña de otro perfil.'}), 403
 
     datos = request.get_json(silent=True) or {}
-    # Forzar siempre el ID de la sesión activa (ignora cualquier ID enviado desde el frontend)
-    target_id = usuario_id_sesion
-
     seccion = (datos.get('seccion') or '').strip() or None
-    horario = (datos.get('horario') or '').strip() or None
     nueva_password = (datos.get('password') or '').strip()
 
     if nueva_password and len(nueva_password) < 8:
-        return jsonify({'ok': False, 'error': 'La contraseña debe tener al menos 8 caracteres'}), 400
+        return jsonify({'ok': False, 'error': 'La contraseña debe tener al menos 8 caracteres.'}), 400
 
-    conn = get_db_connection()
-    cursor = conn.cursor()
+    conn = None
+    cursor = None
     try:
+        conn = get_db()
+        cursor = conn.cursor()
         if nueva_password:
+            hashed_pw = generate_password_hash(nueva_password)
             cursor.execute(
                 """
                 UPDATE Usuarios
-                SET seccion = %s, horario = %s, password_hash = %s
+                SET seccion = %s, password_hash = %s
                 WHERE id = %s
                 """,
-                (seccion, horario, nueva_password, target_id)
+                (seccion, hashed_pw, usuario_id_sesion)
             )
         else:
             cursor.execute(
                 """
                 UPDATE Usuarios
-                SET seccion = %s, horario = %s
+                SET seccion = %s
                 WHERE id = %s
                 """,
-                (seccion, horario, target_id)
+                (seccion, usuario_id_sesion)
             )
         conn.commit()
-        return jsonify({'ok': True, 'mensaje': 'Perfil actualizado correctamente'})
+        return jsonify({'ok': True, 'message': 'Tu perfil fue actualizado correctamente en MySQL.'})
+    except Error as e:
+        if conn and conn.is_connected():
+            conn.rollback()
+        return jsonify({'ok': False, 'error': str(e)}), 500
     finally:
-        cursor.close()
-        conn.close()
-    
+        if cursor:
+            cursor.close()
+        if conn and conn.is_connected():
+            conn.close()
 
-# 7. Iniciar Sesión (Login contra MySQL)
+
+# 7. Iniciar y Cerrar Sesión (Login contra MySQL con sesión segura)
 @app.route('/api/login', methods=['POST'])
-
-from flask import session
-
-# Dentro de tu endpoint /api/login tras validar usuario y contraseña:
-session['usuario_id'] = usuario['id']
-session['rol'] = usuario['rol']
-
-
 def login():
     data = request.get_json() or {}
     identificador = data.get('identificador', '').strip().lower()
@@ -1887,6 +1890,10 @@ def login():
         if not password_ok:
             return jsonify({'ok': False, 'error': 'Contraseña incorrecta.'}), 401
 
+        session.clear()
+        session['usuario_id'] = int(user['id'])
+        session['rol'] = user['rol']
+
         user.pop('password_hash', None)
         user['horario'] = ''
         return jsonify({'ok': True, 'user': user})
@@ -1897,6 +1904,12 @@ def login():
             cursor.close()
         if conn and conn.is_connected():
             conn.close()
+
+
+@app.route('/api/logout', methods=['POST'])
+def logout():
+    session.clear()
+    return jsonify({'ok': True, 'message': 'Sesión cerrada correctamente.'})
 
 
 if __name__ == '__main__':
