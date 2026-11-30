@@ -150,7 +150,7 @@ def api_estado_general():
 
         cursor.execute("""
             SELECT id, nombre, edificio, capacidad_maxima
-            FROM centroscomputo
+            FROM CentrosComputo
             ORDER BY id
         """)
         centros = cursor.fetchall()
@@ -169,14 +169,14 @@ def api_estado_general():
                 r.motivo AS reserva_motivo,
                 u.nombre AS usuario_nombre,
                 u.matricula AS usuario_matricula
-            FROM equipos e
-            LEFT JOIN reservaciones r
+            FROM Equipos e
+            LEFT JOIN Reservaciones r
                 ON r.estatus = 'Activa'
                 AND (
                     (r.tipo_reserva = 'Individual' AND r.equipo_id = e.id)
                     OR (r.tipo_reserva = 'CentroCompleto' AND r.centro_id = e.centro_id AND e.estatus = 'Ocupada')
                 )
-            LEFT JOIN usuarios u ON r.usuario_id = u.id
+            LEFT JOIN Usuarios u ON r.usuario_id = u.id
             ORDER BY e.centro_id, e.numero_maquina
         """)
         equipos = cursor.fetchall()
@@ -197,9 +197,9 @@ def api_estado_general():
                 r.credencial_archivo,
                 DATE_FORMAT(r.fecha_inicio, '%Y-%m-%d %H:%i:%s') AS fecha_inicio,
                 r.estatus
-            FROM reservaciones r
-            JOIN usuarios u ON r.usuario_id = u.id
-            LEFT JOIN equipos e ON r.equipo_id = e.id
+            FROM Reservaciones r
+            JOIN Usuarios u ON r.usuario_id = u.id
+            LEFT JOIN Equipos e ON r.equipo_id = e.id
             WHERE r.estatus = 'Activa'
             ORDER BY r.fecha_inicio DESC
         """)
@@ -226,8 +226,8 @@ def api_estado_general():
                 COALESCE(u.nombre, '') AS atendido_por_nombre,
                 DATE_FORMAT(t.fecha_atencion, '%H:%i') AS hora_atencion,
                 COALESCE(t.trabajo_realizado, '') AS trabajo_realizado
-            FROM tickets t
-            LEFT JOIN usuarios u ON t.atendido_por_id = u.id
+            FROM Tickets t
+            LEFT JOIN Usuarios u ON t.atendido_por_id = u.id
             ORDER BY FIELD(t.importancia, 'Alta', 'Media', 'Baja'), t.fecha_creacion DESC
         """)
         tickets = cursor.fetchall()
@@ -245,9 +245,9 @@ def api_estado_general():
                 DATE_FORMAT(rp.fecha_reporte, '%Y-%m-%d %H:%i') AS fecha_hora,
                 rp.atendido_por_id,
                 COALESCE(u_ate.nombre, '') AS atendido_por_nombre
-            FROM reportespreventivos rp
-            LEFT JOIN usuarios u_rep ON rp.reportado_por_id = u_rep.id
-            LEFT JOIN usuarios u_ate ON rp.atendido_por_id = u_ate.id
+            FROM ReportesPreventivos rp
+            LEFT JOIN Usuarios u_rep ON rp.reportado_por_id = u_rep.id
+            LEFT JOIN Usuarios u_ate ON rp.atendido_por_id = u_ate.id
             ORDER BY rp.fecha_reporte DESC, rp.id DESC
             LIMIT 150
         """)
@@ -264,7 +264,7 @@ def api_estado_general():
                 hs.sugerencias_paso_a_paso,
                 hs.creado_por_id,
                 DATE_FORMAT(hs.fecha_registro, '%Y-%m-%d %H:%i:%s') AS fecha_registro
-            FROM historicosoluciones hs
+            FROM HistoricoSoluciones hs
             ORDER BY hs.id DESC
         """)
         historico_soluciones = cursor.fetchall()
@@ -444,17 +444,17 @@ def create_equipo():
         conn = get_db()
         cursor = conn.cursor()
 
-        cursor.execute('SELECT id FROM centroscomputo WHERE id = %s', (centro_id,))
+        cursor.execute('SELECT id FROM CentrosComputo WHERE id = %s', (centro_id,))
         if not cursor.fetchone():
             return jsonify({'ok': False, 'error': 'El centro de cómputo indicado no existe.'}), 404
 
         if usuario_id is not None:
-            cursor.execute('SELECT id FROM usuarios WHERE id = %s', (usuario_id,))
+            cursor.execute('SELECT id FROM Usuarios WHERE id = %s', (usuario_id,))
             if not cursor.fetchone():
                 usuario_id = None
 
         cursor.execute("""
-            INSERT INTO equipos
+            INSERT INTO Equipos
                 (centro_id, codigo_inventario, numero_maquina,
                  marca_modelo, ram, estatus)
             VALUES (%s, %s, %s, %s, %s, %s)
@@ -507,30 +507,30 @@ def update_equipo(equipo_id):
         conn = get_db()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute('SELECT * FROM equipos WHERE id = %s', (equipo_id,))
+        cursor.execute('SELECT * FROM Equipos WHERE id = %s', (equipo_id,))
         actual = cursor.fetchone()
         if not actual:
             return jsonify({'ok': False, 'error': 'El equipo no existe.'}), 404
 
-        cursor.execute('SELECT id FROM centroscomputo WHERE id = %s', (centro_id,))
+        cursor.execute('SELECT id FROM CentrosComputo WHERE id = %s', (centro_id,))
         if not cursor.fetchone():
             return jsonify({'ok': False, 'error': 'El centro de cómputo indicado no existe.'}), 404
 
         if usuario_id is not None:
-            cursor.execute('SELECT id FROM usuarios WHERE id = %s', (usuario_id,))
+            cursor.execute('SELECT id FROM Usuarios WHERE id = %s', (usuario_id,))
             if not cursor.fetchone():
                 usuario_id = None
 
         cursor.execute("""
             SELECT COUNT(*) AS total
-            FROM reservaciones
+            FROM Reservaciones
             WHERE equipo_id = %s AND estatus = 'Activa'
         """, (equipo_id,))
         reserva_equipo = cursor.fetchone()['total']
 
         cursor.execute("""
             SELECT COUNT(*) AS total
-            FROM reservaciones
+            FROM Reservaciones
             WHERE centro_id IN (%s, %s)
               AND tipo_reserva = 'CentroCompleto'
               AND estatus = 'Activa'
@@ -569,7 +569,7 @@ def update_equipo(equipo_id):
                 cambios_nvo.append(f"{etiqueta}: {val_nvo}")
 
         cursor.execute("""
-            UPDATE equipos
+            UPDATE Equipos
             SET centro_id = %s,
                 codigo_inventario = %s,
                 numero_maquina = %s,
@@ -630,8 +630,8 @@ def get_historial_inventario():
                 h.valor_nuevo,
                 DATE_FORMAT(h.fecha_movimiento, '%Y-%m-%d %H:%i:%s') AS fecha_movimiento
             FROM historial_inventario h
-            JOIN equipos e ON h.equipo_id = e.id
-            LEFT JOIN usuarios u ON h.usuario_id = u.id
+            JOIN Equipos e ON h.equipo_id = e.id
+            LEFT JOIN Usuarios u ON h.usuario_id = u.id
             ORDER BY h.fecha_movimiento DESC, h.id DESC
             LIMIT 100
         """)
@@ -662,8 +662,8 @@ def exportar_equipos_excel():
                 COALESCE(e.marca_modelo, 'Sin especificar') AS marca_modelo,
                 COALESCE(e.ram, 'Sin especificar') AS ram,
                 e.estatus
-            FROM equipos e
-            JOIN centroscomputo c ON e.centro_id = c.id
+            FROM Equipos e
+            JOIN CentrosComputo c ON e.centro_id = c.id
             ORDER BY e.centro_id, e.numero_maquina
         """)
         equipos = cursor.fetchall()
@@ -677,8 +677,8 @@ def exportar_equipos_excel():
                 SUM(CASE WHEN e.estatus = 'Ocupada' THEN 1 ELSE 0 END) AS ocupada,
                 SUM(CASE WHEN e.estatus = 'Mantenimiento' THEN 1 ELSE 0 END) AS mantenimiento,
                 SUM(CASE WHEN e.estatus = 'Baja' THEN 1 ELSE 0 END) AS baja
-            FROM centroscomputo c
-            LEFT JOIN equipos e ON e.centro_id = c.id
+            FROM CentrosComputo c
+            LEFT JOIN Equipos e ON e.centro_id = c.id
             GROUP BY c.id, c.nombre
             ORDER BY c.id
         """)
@@ -835,9 +835,9 @@ def get_reservaciones():
                 DATE_FORMAT(r.fecha_liberacion, '%Y-%m-%d %H:%i:%s') AS fecha_liberacion,
                 r.liberado_por,
                 r.estatus
-            FROM reservaciones r
-            JOIN usuarios u ON r.usuario_id = u.id
-            LEFT JOIN equipos e ON r.equipo_id = e.id
+            FROM Reservaciones r
+            JOIN Usuarios u ON r.usuario_id = u.id
+            LEFT JOIN Equipos e ON r.equipo_id = e.id
         """
         params = []
         if estatus in ('Activa', 'Finalizada'):
@@ -896,7 +896,7 @@ def create_reservacion():
         conn = get_db()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute('SELECT id, rol, nombre FROM usuarios WHERE id = %s AND activo = 1', (usuario_id,))
+        cursor.execute('SELECT id, rol, nombre FROM Usuarios WHERE id = %s AND activo = 1', (usuario_id,))
         usuario = cursor.fetchone()
         if not usuario:
             return jsonify({'ok': False, 'error': 'El usuario no existe o está inactivo.'}), 404
@@ -906,7 +906,7 @@ def create_reservacion():
                 return jsonify({'ok': False, 'error': 'Los estudiantes solo pueden solicitar 1 equipo individual.'}), 403
 
             cursor.execute("""
-                SELECT id FROM reservaciones
+                SELECT id FROM Reservaciones
                 WHERE usuario_id = %s AND estatus = 'Activa'
                 FOR UPDATE
             """, (usuario_id,))
@@ -924,7 +924,7 @@ def create_reservacion():
 
             cursor.execute("""
                 SELECT id, centro_id, codigo_inventario, estatus
-                FROM equipos
+                FROM Equipos
                 WHERE id = %s
                 FOR UPDATE
             """, (equipo_id,))
@@ -941,7 +941,7 @@ def create_reservacion():
                 }), 409
 
             cursor.execute("""
-                SELECT id FROM reservaciones
+                SELECT id FROM Reservaciones
                 WHERE equipo_id = %s AND estatus = 'Activa'
                 FOR UPDATE
             """, (equipo_id,))
@@ -950,14 +950,14 @@ def create_reservacion():
                 return jsonify({'ok': False, 'error': 'Ese equipo ya tiene una reservación activa.'}), 409
 
             cursor.execute("""
-                INSERT INTO reservaciones
+                INSERT INTO Reservaciones
                     (usuario_id, equipo_id, centro_id, tipo_reserva, motivo, turno, credencial_archivo, estatus)
                 VALUES (%s, %s, %s, 'Individual', %s, %s, %s, 'Activa')
             """, (usuario_id, equipo_id, equipo['centro_id'], motivo, turno, credencial_archivo))
             reserva_id = cursor.lastrowid
 
             cursor.execute("""
-                UPDATE equipos
+                UPDATE Equipos
                 SET estatus = 'Ocupada'
                 WHERE id = %s
             """, (equipo_id,))
@@ -984,13 +984,13 @@ def create_reservacion():
         reservas_creadas = []
 
         for cid in centros_limpios:
-            cursor.execute('SELECT id FROM centroscomputo WHERE id = %s', (cid,))
+            cursor.execute('SELECT id FROM CentrosComputo WHERE id = %s', (cid,))
             if not cursor.fetchone():
                 conn.rollback()
                 return jsonify({'ok': False, 'error': f'El centro {cid} no existe.'}), 404
 
             cursor.execute("""
-                SELECT id FROM reservaciones
+                SELECT id FROM Reservaciones
                 WHERE centro_id = %s AND tipo_reserva = 'CentroCompleto' AND estatus = 'Activa'
                 FOR UPDATE
             """, (cid,))
@@ -999,7 +999,7 @@ def create_reservacion():
                 return jsonify({'ok': False, 'error': f'El centro {cid} ya tiene una reservación de centro completo activa.'}), 409
 
             cursor.execute("""
-                SELECT id FROM equipos
+                SELECT id FROM Equipos
                 WHERE centro_id = %s AND estatus = 'Disponible'
                 FOR UPDATE
             """, (cid,))
@@ -1009,14 +1009,14 @@ def create_reservacion():
                 return jsonify({'ok': False, 'error': f'No hay equipos disponibles en {cid}.'}), 409
 
             cursor.execute("""
-                INSERT INTO reservaciones
+                INSERT INTO Reservaciones
                     (usuario_id, equipo_id, centro_id, tipo_reserva, motivo, turno, credencial_archivo, estatus)
                 VALUES (%s, NULL, %s, 'CentroCompleto', %s, %s, %s, 'Activa')
             """, (usuario_id, cid, motivo, turno, credencial_archivo))
             reservas_creadas.append(cursor.lastrowid)
 
             cursor.execute("""
-                UPDATE equipos
+                UPDATE Equipos
                 SET estatus = 'Ocupada'
                 WHERE centro_id = %s AND estatus = 'Disponible'
             """, (cid,))
@@ -1055,14 +1055,14 @@ def liberar_mi_reservacion(reserva_id):
         conn = get_db()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute('SELECT id, rol FROM usuarios WHERE id = %s AND activo = 1', (usuario_id,))
+        cursor.execute('SELECT id, rol FROM Usuarios WHERE id = %s AND activo = 1', (usuario_id,))
         usuario = cursor.fetchone()
         if not usuario:
             return jsonify({'ok': False, 'error': 'Usuario no encontrado.'}), 404
 
         cursor.execute("""
             SELECT id, usuario_id, equipo_id, centro_id, tipo_reserva, estatus
-            FROM reservaciones
+            FROM Reservaciones
             WHERE id = %s
             FOR UPDATE
         """, (reserva_id,))
@@ -1080,7 +1080,7 @@ def liberar_mi_reservacion(reserva_id):
             return jsonify({'ok': False, 'error': 'No tienes permiso para liberar la reservación de otro usuario.'}), 403
 
         cursor.execute("""
-            UPDATE reservaciones
+            UPDATE Reservaciones
             SET estatus = 'Finalizada',
                 fecha_liberacion = NOW(),
                 liberado_por = %s
@@ -1089,14 +1089,14 @@ def liberar_mi_reservacion(reserva_id):
 
         if reserva['tipo_reserva'] == 'Individual' and reserva['equipo_id']:
             cursor.execute("""
-                UPDATE equipos
+                UPDATE Equipos
                 SET estatus = 'Disponible'
                 WHERE id = %s AND estatus = 'Ocupada'
             """, (reserva['equipo_id'],))
             msg = 'Tu equipo fue liberado correctamente.'
         else:
             cursor.execute("""
-                UPDATE equipos
+                UPDATE Equipos
                 SET estatus = 'Disponible'
                 WHERE centro_id = %s AND estatus = 'Ocupada'
             """, (reserva['centro_id'],))
@@ -1128,7 +1128,7 @@ def liberar_equipo(equipo_id):
 
         cursor.execute("""
             SELECT id, centro_id, codigo_inventario, estatus
-            FROM equipos
+            FROM Equipos
             WHERE id = %s
             FOR UPDATE
         """, (equipo_id,))
@@ -1142,7 +1142,7 @@ def liberar_equipo(equipo_id):
             return jsonify({'ok': False, 'error': f"El equipo {equipo['codigo_inventario']} no está ocupado."}), 409
 
         cursor.execute("""
-            UPDATE reservaciones
+            UPDATE Reservaciones
             SET estatus = 'Finalizada',
                 fecha_liberacion = NOW(),
                 liberado_por = %s
@@ -1152,7 +1152,7 @@ def liberar_equipo(equipo_id):
         """, (liberado_por, equipo_id))
 
         cursor.execute("""
-            UPDATE equipos
+            UPDATE Equipos
             SET estatus = 'Disponible'
             WHERE id = %s
         """, (equipo_id,))
@@ -1193,7 +1193,7 @@ def liberar_centros():
 
         for cid in centros_limpios:
             cursor.execute("""
-                UPDATE reservaciones
+                UPDATE Reservaciones
                 SET estatus = 'Finalizada',
                     fecha_liberacion = NOW(),
                     liberado_por = %s
@@ -1202,7 +1202,7 @@ def liberar_centros():
             """, (liberado_por, cid))
 
             cursor.execute("""
-                UPDATE equipos
+                UPDATE Equipos
                 SET estatus = 'Disponible'
                 WHERE centro_id = %s
                   AND estatus = 'Ocupada'
@@ -1228,7 +1228,7 @@ def liberar_centros():
 
 # 4. Tickets de Incidentes (CRUD Completo conectado a MySQL)
 def generar_folio_ticket(cursor):
-    cursor.execute("SELECT COALESCE(MAX(id), 0) + 1 AS siguiente FROM tickets")
+    cursor.execute("SELECT COALESCE(MAX(id), 0) + 1 AS siguiente FROM Tickets")
     row = cursor.fetchone()
     num = 100 + int(row['siguiente'] if isinstance(row, dict) else row[0])
     return f"TKT-{num}"
@@ -1269,8 +1269,8 @@ def get_tickets():
                 COALESCE(u.nombre, '') AS atendido_por_nombre,
                 DATE_FORMAT(t.fecha_atencion, '%H:%i') AS hora_atencion,
                 COALESCE(t.trabajo_realizado, '') AS trabajo_realizado
-            FROM tickets t
-            LEFT JOIN usuarios u ON t.atendido_por_id = u.id
+            FROM Tickets t
+            LEFT JOIN Usuarios u ON t.atendido_por_id = u.id
             ORDER BY FIELD(t.importancia, 'Alta', 'Media', 'Baja'), t.fecha_creacion DESC
         """)
         return jsonify({'ok': True, 'tickets': cursor.fetchall()})
@@ -1315,7 +1315,7 @@ def create_ticket():
         folio = generar_folio_ticket(cursor)
 
         if equipo_id is not None:
-            cursor.execute("SELECT id, estatus FROM equipos WHERE id = %s FOR UPDATE", (equipo_id,))
+            cursor.execute("SELECT id, estatus FROM Equipos WHERE id = %s FOR UPDATE", (equipo_id,))
             eq = cursor.fetchone()
             if not eq:
                 conn.rollback()
@@ -1324,10 +1324,10 @@ def create_ticket():
                 conn.rollback()
                 return jsonify({'ok': False, 'error': 'El equipo está ocupado; libéralo antes de enviarlo a mantenimiento.'}), 409
 
-            cursor.execute("UPDATE equipos SET estatus = 'Mantenimiento' WHERE id = %s", (equipo_id,))
+            cursor.execute("UPDATE Equipos SET estatus = 'Mantenimiento' WHERE id = %s", (equipo_id,))
 
         cursor.execute("""
-            INSERT INTO tickets
+            INSERT INTO Tickets
                 (folio, ubicacion, equipo_id, categoria, creado_por_id, rol_creador,
                  docente_solicitante, importancia, descripcion, mensaje_admin,
                  estatus, fecha_reporte)
@@ -1370,7 +1370,7 @@ def tomar_ticket(ticket_id):
         conn = get_db()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute("SELECT id, folio, estatus FROM tickets WHERE id = %s FOR UPDATE", (ticket_id,))
+        cursor.execute("SELECT id, folio, estatus FROM Tickets WHERE id = %s FOR UPDATE", (ticket_id,))
         tkt = cursor.fetchone()
         if not tkt:
             conn.rollback()
@@ -1380,7 +1380,7 @@ def tomar_ticket(ticket_id):
             return jsonify({'ok': False, 'error': f"El ticket {tkt['folio']} ya está en estatus {tkt['estatus']}."}), 409
 
         cursor.execute("""
-            UPDATE tickets
+            UPDATE Tickets
             SET estatus = 'Atendiendo',
                 atendido_por_id = %s
             WHERE id = %s
@@ -1414,7 +1414,7 @@ def atender_ticket(ticket_id):
         conn = get_db()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute("SELECT id, folio, atendido_por_id FROM tickets WHERE id = %s FOR UPDATE", (ticket_id,))
+        cursor.execute("SELECT id, folio, atendido_por_id FROM Tickets WHERE id = %s FOR UPDATE", (ticket_id,))
         tkt = cursor.fetchone()
         if not tkt:
             conn.rollback()
@@ -1422,7 +1422,7 @@ def atender_ticket(ticket_id):
 
         responsable = atendido_por_id or tkt['atendido_por_id']
         cursor.execute("""
-            UPDATE tickets
+            UPDATE Tickets
             SET estatus = 'Atendido (Por validar)',
                 trabajo_realizado = %s,
                 atendido_por_id = %s,
@@ -1454,23 +1454,23 @@ def validar_ticket(ticket_id):
         conn = get_db()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute("SELECT id, folio, equipo_id FROM tickets WHERE id = %s FOR UPDATE", (ticket_id,))
+        cursor.execute("SELECT id, folio, equipo_id FROM Tickets WHERE id = %s FOR UPDATE", (ticket_id,))
         tkt = cursor.fetchone()
         if not tkt:
             conn.rollback()
             return jsonify({'ok': False, 'error': 'Ticket no encontrado.'}), 404
 
         if accion == 'finalizar':
-            cursor.execute("UPDATE tickets SET estatus = 'Finalizado' WHERE id = %s", (ticket_id,))
+            cursor.execute("UPDATE Tickets SET estatus = 'Finalizado' WHERE id = %s", (ticket_id,))
             if tkt['equipo_id']:
                 cursor.execute("""
-                    UPDATE equipos
+                    UPDATE Equipos
                     SET estatus = 'Disponible'
                     WHERE id = %s AND estatus = 'Mantenimiento'
                 """, (tkt['equipo_id'],))
             msg = f"Ticket {tkt['folio']} finalizado."
         else:
-            cursor.execute("UPDATE tickets SET estatus = 'Atendiendo' WHERE id = %s", (ticket_id,))
+            cursor.execute("UPDATE Tickets SET estatus = 'Atendiendo' WHERE id = %s", (ticket_id,))
             msg = f"Ticket {tkt['folio']} devuelto a Servicio Social."
 
         conn.commit()
@@ -1496,11 +1496,11 @@ def guardar_nota_ticket(ticket_id):
     try:
         conn = get_db()
         cursor = conn.cursor()
-        cursor.execute("SELECT id FROM tickets WHERE id = %s", (ticket_id,))
+        cursor.execute("SELECT id FROM Tickets WHERE id = %s", (ticket_id,))
         if not cursor.fetchone():
             return jsonify({'ok': False, 'error': 'Ticket no encontrado.'}), 404
 
-        cursor.execute("UPDATE tickets SET mensaje_admin = %s WHERE id = %s", (mensaje_admin, ticket_id))
+        cursor.execute("UPDATE Tickets SET mensaje_admin = %s WHERE id = %s", (mensaje_admin, ticket_id))
         conn.commit()
         return jsonify({'ok': True, 'message': 'Nota guardada en MySQL.'})
     except Error as e:
@@ -1521,7 +1521,7 @@ def delete_ticket(ticket_id):
     try:
         conn = get_db()
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM tickets WHERE id = %s", (ticket_id,))
+        cursor.execute("DELETE FROM Tickets WHERE id = %s", (ticket_id,))
         if cursor.rowcount == 0:
             return jsonify({'ok': False, 'error': 'Ticket no encontrado.'}), 404
         conn.commit()
@@ -1539,7 +1539,7 @@ def delete_ticket(ticket_id):
 
 # 4.5. Reportes Preventivos (reportespreventivos en MySQL)
 def generar_folio_preventivo(cursor):
-    cursor.execute("SELECT COALESCE(MAX(id), 0) + 1 AS siguiente FROM reportespreventivos")
+    cursor.execute("SELECT COALESCE(MAX(id), 0) + 1 AS siguiente FROM ReportesPreventivos")
     row = cursor.fetchone()
     num = int(row['siguiente'] if isinstance(row, dict) else row[0])
     return f"PRV-{num:02d}"
@@ -1565,9 +1565,9 @@ def get_reportes_preventivos():
                 DATE_FORMAT(rp.fecha_reporte, '%Y-%m-%d %H:%i') AS fecha_hora,
                 rp.atendido_por_id,
                 COALESCE(u_ate.nombre, '') AS atendido_por_nombre
-            FROM reportespreventivos rp
-            LEFT JOIN usuarios u_rep ON rp.reportado_por_id = u_rep.id
-            LEFT JOIN usuarios u_ate ON rp.atendido_por_id = u_ate.id
+            FROM ReportesPreventivos rp
+            LEFT JOIN Usuarios u_rep ON rp.reportado_por_id = u_rep.id
+            LEFT JOIN Usuarios u_ate ON rp.atendido_por_id = u_ate.id
             ORDER BY rp.fecha_reporte DESC, rp.id DESC
             LIMIT 150
         """)
@@ -1601,7 +1601,7 @@ def create_reporte_preventivo():
 
         folio = generar_folio_preventivo(cursor)
         cursor.execute("""
-            INSERT INTO reportespreventivos
+            INSERT INTO ReportesPreventivos
                 (folio, ubicacion, reportado_por_id, condiciones, estatus)
             VALUES (%s, %s, %s, %s, 'Pendiente')
         """, (folio, ubicacion[:80], reportado_por_id, condiciones))
@@ -1636,13 +1636,13 @@ def atender_reporte_preventivo(rep_id):
         conn = get_db()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute("SELECT id, folio FROM reportespreventivos WHERE id = %s", (rep_id,))
+        cursor.execute("SELECT id, folio FROM ReportesPreventivos WHERE id = %s", (rep_id,))
         rep = cursor.fetchone()
         if not rep:
             return jsonify({'ok': False, 'error': 'Reporte preventivo no encontrado.'}), 404
 
         cursor.execute("""
-            UPDATE reportespreventivos
+            UPDATE ReportesPreventivos
             SET estatus = 'Atendido',
                 atendido_por_id = %s
             WHERE id = %s
@@ -1683,7 +1683,7 @@ def get_historico_soluciones():
                 sugerencias_paso_a_paso,
                 creado_por_id,
                 DATE_FORMAT(fecha_registro, '%Y-%m-%d %H:%i:%s') AS fecha_registro
-            FROM historicosoluciones
+            FROM HistoricoSoluciones
             ORDER BY id DESC
         """)
         return jsonify({'ok': True, 'historico_soluciones': cursor.fetchall()})
@@ -1718,7 +1718,7 @@ def create_historico_solucion():
         conn = get_db()
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO historicosoluciones
+            INSERT INTO HistoricoSoluciones
                 (categoria, titulo, palabras_clave, ocurrencia_previa,
                  solucion_aplicada, sugerencias_paso_a_paso, creado_por_id)
             VALUES (%s, %s, %s, %s, %s, %s, %s)
@@ -1757,7 +1757,7 @@ def delete_historico_solucion(kb_id):
     try:
         conn = get_db()
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM historicosoluciones WHERE id = %s", (kb_id,))
+        cursor.execute("DELETE FROM HistoricoSoluciones WHERE id = %s", (kb_id,))
         if cursor.rowcount == 0:
             return jsonify({'ok': False, 'error': 'Registro no encontrado en el histórico.'}), 404
         conn.commit()
