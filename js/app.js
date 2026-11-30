@@ -75,7 +75,6 @@ const app = {
       });
     }
 
-    // Dibujar íconos de Lucide y observar cambios dinámicos del DOM
     if (typeof lucide !== 'undefined') {
       lucide.createIcons();
       if (!this._lucideObserver) {
@@ -109,6 +108,78 @@ const app = {
     setTimeout(() => el.remove(), 3400);
   },
 
+  renderUserWelcomeBanner() {
+    const existing = document.getElementById('user-welcome-banner');
+    const user = appState.loggedUser;
+
+    if (!user) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const nav = document.getElementById('main-nav-tabs');
+    const hostParent = nav?.parentElement || document.querySelector('main');
+    if (!hostParent) return;
+
+    let banner = existing;
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'user-welcome-banner';
+      if (nav && nav.parentElement) {
+        nav.parentElement.insertBefore(banner, nav);
+      } else {
+        hostParent.prepend(banner);
+      }
+    }
+
+    const esFemenino = String(user.genero || '').trim().toLowerCase() === 'femenino';
+    const mascotaNombre = esFemenino ? 'Liz' : 'Lucio';
+    let mascotaSVG = '';
+    if (typeof MascotsUV !== 'undefined') {
+      mascotaSVG = typeof MascotsUV.getByGender === 'function'
+        ? (MascotsUV.getByGender(esFemenino ? 'Femenino' : 'Masculino')?.svg || '')
+        : (esFemenino ? MascotsUV.getLizSVG?.() : MascotsUV.getLucioSVG?.()) || '';
+    }
+
+    const rolLabel = {
+      Admin: 'Administrador(a)',
+      Docente: 'Docente FCA',
+      ServicioSocial: 'Servicio Social',
+      Estudiante: 'Estudiante'
+    }[user.rol] || user.rol;
+
+    banner.className = 'mb-4 bg-gradient-to-r from-uvblue-900 via-uvblue-800 to-uvgreen-700 text-white rounded-2xl p-4 shadow-md border border-uvblue-700/40 flex flex-wrap items-center justify-between gap-4';
+    banner.innerHTML = `
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2.5 py-0.5 rounded-full bg-white/15 text-uvgreen-200 text-[10px] font-black uppercase tracking-wider">
+            ${rolLabel}
+          </span>
+          <span class="px-2.5 py-0.5 rounded-full bg-uvgreen-500/25 text-white text-[10px] font-mono font-bold">
+            ${user.matricula || ''}
+          </span>
+          ${user.programa_educativo ? `<span class="text-[11px] text-uvblue-100 font-semibold">· ${user.programa_educativo}</span>` : ''}
+          ${user.seccion ? `<span class="text-[11px] text-uvblue-100 font-semibold">· Sección ${user.seccion}</span>` : ''}
+        </div>
+        <h2 class="text-base sm:text-lg font-black tracking-tight">
+          ¡Bienvenido${esFemenino ? 'a' : ''}, ${user.nombre}!
+        </h2>
+        <p class="text-xs text-uvblue-100">
+          Sesión activa en los Centros de Cómputo FCA - UV · Te acompaña <strong>${mascotaNombre}</strong>
+        </p>
+      </div>
+      <div class="flex items-center gap-3 bg-white/10 backdrop-blur-sm px-3.5 py-2 rounded-2xl border border-white/15">
+        <div class="w-14 h-14 flex items-center justify-center shrink-0 overflow-hidden">
+          ${mascotaSVG}
+        </div>
+        <div class="text-right">
+          <div class="text-[10px] uppercase tracking-wider text-uvgreen-200 font-bold">Halcón UV</div>
+          <div class="text-sm font-black text-white">${mascotaNombre}</div>
+        </div>
+      </div>
+    `;
+  },
+
   applyLoggedUser(user) {
     if (!user) return;
     appState.loggedUser = user;
@@ -130,7 +201,8 @@ const app = {
 
     if (roleSelect) {
       roleSelect.value = targetRole;
-      roleSelect.disabled = targetRole !== 'Admin';
+      roleSelect.disabled = true;
+      roleSelect.classList.add('opacity-75', 'cursor-not-allowed');
     }
 
     const allowed = ROLE_TABS[targetRole].map(t => t.id);
@@ -140,6 +212,7 @@ const app = {
 
     this.persist();
     this.updateHeaderControls();
+    this.renderUserWelcomeBanner();
     this.renderNav();
     this.setTab(appState.activeTab);
     this.updateTopAlertBanner();
@@ -169,6 +242,7 @@ const app = {
     try {
       const res = await fetch('/api/login', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identificador, password })
       });
@@ -179,6 +253,7 @@ const app = {
         return;
       }
 
+      sessionStorage.clear();
       await this.syncUsersFromDB();
       await this.syncAllFromDB({ silent: true });
       this.applyLoggedUser(data.user);
@@ -189,14 +264,28 @@ const app = {
     }
   },
 
-  logout() {
-    sessionStorage.removeItem('dss_user');
+  async logout() {
+    try {
+      await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch (_) {}
+
+    sessionStorage.clear();
     localStorage.removeItem('dss_user');
+    localStorage.removeItem('dss_usuario_sesion');
     appState.loggedUser = null;
+    appState.activeTeacherId = null;
+    appState.activeStudentId = null;
+    appState.activeSSId = null;
     this.persist();
 
+    const banner = document.getElementById('user-welcome-banner');
+    if (banner) banner.remove();
+
     const roleSelect = document.getElementById('role-selector');
-    if (roleSelect) roleSelect.disabled = false;
+    if (roleSelect) {
+      roleSelect.disabled = false;
+      roleSelect.classList.remove('opacity-75', 'cursor-not-allowed');
+    }
 
     const overlay = document.getElementById('login-overlay');
     if (overlay) {
@@ -210,6 +299,11 @@ const app = {
   },
 
   changeRole(newRole) {
+    if (appState.loggedUser) {
+      const roleSelect = document.getElementById('role-selector');
+      if (roleSelect) roleSelect.value = appState.loggedUser.rol;
+      return this.toast('Cierra sesión para ingresar con otra cuenta.', 'warn');
+    }
     appState.role = newRole;
     appState.topAlertDismissed = false;
     const allowed = ROLE_TABS[newRole].map(t => t.id);
@@ -219,7 +313,6 @@ const app = {
     this.renderNav();
     this.setTab(appState.activeTab);
     this.updateTopAlertBanner();
-    this.toast(`Perfil cambiado a ${newRole}`, 'info');
   },
 
   updateHeaderControls() {
@@ -318,7 +411,7 @@ const app = {
   },
 
   // =========================================================================
-  // 1. MONITOREO DE LABORATORIOS (KPIs/Gráfica solo Admin)
+  // 1. MONITOREO DE LABORATORIOS
   // =========================================================================
   renderDashboard() {
     const root = document.getElementById('view-dashboard');
@@ -420,7 +513,7 @@ const app = {
   },
 
   // =========================================================================
-  // 2. PORTAL POR ROL (Admin: Liberación | Docente/Est: Solicitar | SS: Reportar)
+  // 2. PORTAL POR ROL
   // =========================================================================
   renderPortal() {
     const root = document.getElementById('view-portal');
@@ -514,7 +607,6 @@ const app = {
       return;
     }
 
-    // Docente o Estudiante
     const isTeacher = appState.role === 'Docente';
     const loggedId = appState.loggedUser?.id ? String(appState.loggedUser.id) : null;
     const myActiveReservations = (appState.reservacionesActivas || []).filter(
@@ -587,13 +679,13 @@ const app = {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label class="font-bold text-slate-700 block mb-1">Nombre Completo</label>
-                  <input id="res-name" required value="${appState.loggedUser?.nombre || (isTeacher ? 'Dra. Patricia Morales Reyes' : 'Ariel López Avendaño')}"
-                    class="w-full p-2.5 border border-slate-300 rounded-xl" />
+                  <input id="res-name" required readonly value="${appState.loggedUser?.nombre || ''}"
+                    class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-100 text-slate-600 cursor-not-allowed" />
                 </div>
                 <div>
                   <label class="font-bold text-slate-700 block mb-1">Matrícula / Personal UV</label>
-                  <input id="res-id" required value="${appState.loggedUser?.matricula || (isTeacher ? 'P-20811' : 'S22014001')}"
-                    class="w-full p-2.5 border border-slate-300 rounded-xl" />
+                  <input id="res-id" required readonly value="${appState.loggedUser?.matricula || ''}"
+                    class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-100 text-slate-600 font-mono cursor-not-allowed" />
                 </div>
               </div>
 
@@ -653,7 +745,6 @@ const app = {
             </form>
           </div>
 
-          <!-- Anexo Mantenimiento Preventivo sin requerir ayuda inmediata -->
           <div class="bg-white p-5 rounded-2xl border border-uvgreen-200 shadow-sm space-y-3">
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-uvgreen-100 text-uvgreen-800">MANTENIMIENTO PREVENTIVO</span>
@@ -710,6 +801,7 @@ const app = {
     try {
       const res = await fetch('/api/tickets', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ubicacion: `${lab.id} - ${pc.codigo}`,
@@ -808,6 +900,7 @@ const app = {
     try {
       const res = await fetch('/api/reservaciones', {
         method: 'POST',
+        credentials: 'same-origin',
         body: formData
       });
       const data = await res.json();
@@ -834,6 +927,7 @@ const app = {
     try {
       const res = await fetch(`/api/reservaciones/${encodeURIComponent(reservaId)}/liberar`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ usuario_id: usuarioId })
       });
@@ -863,6 +957,7 @@ const app = {
     try {
       const res = await fetch('/api/preventivos', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ubicacion, condiciones, reportado_por_id: reportadoPorId })
       });
@@ -885,6 +980,7 @@ const app = {
     try {
       const res = await fetch(`/api/preventivos/${encodeURIComponent(p.dbId)}/atender`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ atendido_por_id: atendidoPorId })
       });
@@ -909,6 +1005,7 @@ const app = {
     try {
       const res = await fetch('/api/preventivos', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ubicacion, condiciones, reportado_por_id: reportadoPorId })
       });
@@ -939,6 +1036,7 @@ const app = {
     try {
       const res = await fetch('/api/historico', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -960,7 +1058,8 @@ const app = {
 
     try {
       const res = await fetch(`/api/historico/${encodeURIComponent(kb.dbId)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        credentials: 'same-origin'
       });
       const data = await res.json();
       if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo eliminar.', 'error');
@@ -975,8 +1074,10 @@ const app = {
 
   async saveMyProfile(e) {
     e.preventDefault();
-    const user = this.getActiveProfileUser();
-    if (!user) return;
+    const user = appState.loggedUser;
+    if (!user || !user.id) {
+      return this.toast('Inicia sesión nuevamente para editar tu perfil.', 'error');
+    }
 
     const seccion = document.getElementById('prof-seccion').value.trim();
     const horario = document.getElementById('prof-horario').value.trim();
@@ -989,24 +1090,29 @@ const app = {
     }
 
     try {
-      const res = await fetch(`/api/perfil/${encodeURIComponent(user.id)}`, {
+      const res = await fetch('/api/perfil', {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ seccion, horario, password: pass })
       });
       const data = await res.json();
       if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo actualizar el perfil.', 'error');
 
-      user.seccion = seccion;
-      user.horario = horario;
-      if (appState.loggedUser && String(appState.loggedUser.id) === String(user.id)) {
-        appState.loggedUser.seccion = seccion;
-        appState.loggedUser.horario = horario;
-        sessionStorage.setItem('dss_user', JSON.stringify(appState.loggedUser));
+      appState.loggedUser.seccion = seccion;
+      appState.loggedUser.horario = horario;
+      sessionStorage.setItem('dss_user', JSON.stringify(appState.loggedUser));
+
+      const inList = appState.users.find(u => String(u.id) === String(user.id));
+      if (inList) {
+        inList.seccion = seccion;
+        inList.horario = horario;
       }
+
       this.persist();
+      this.renderUserWelcomeBanner();
       this.renderProfile();
-      this.toast('Perfil actualizado en MySQL.', 'success');
+      this.toast('Tu perfil se actualizó correctamente en MySQL.', 'success');
     } catch (err) {
       this.toast('No se pudo conectar con Flask.', 'error');
     }
@@ -1018,6 +1124,7 @@ const app = {
     try {
       const res = await fetch(`/api/reservaciones/liberar-equipo/${encodeURIComponent(pcId)}`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ liberado_por: liberadoPor })
       });
@@ -1047,6 +1154,7 @@ const app = {
     try {
       const res = await fetch('/api/reservaciones/liberar-centros', {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           centros_ids: checked,
@@ -1069,7 +1177,7 @@ const app = {
   },
 
   // =========================================================================
-  // 3. INVENTARIO DE EQUIPOS (Separado de Liberación — Exclusivo Admin)
+  // 3. INVENTARIO DE EQUIPOS
   // =========================================================================
   getFilteredInventoryItems() {
     const search = (appState.invSearch || '').trim().toLowerCase();
@@ -1203,15 +1311,9 @@ const app = {
     if (!appState.invFilterCC) appState.invFilterCC = 'Todos';
     if (!appState.invFilterStatus) appState.invFilterStatus = 'Todos';
 
-    const editingId = appState.editingPcTarget
-      ? String(appState.editingPcTarget)
-      : null;
-    const editingPc = editingId
-      ? appState.labs.flatMap(l => l.pcs).find(p => String(p.id) === editingId)
-      : null;
-    const editingLab = editingPc
-      ? appState.labs.find(l => l.pcs.some(p => String(p.id) === editingId))
-      : null;
+    const editingId = appState.editingPcTarget ? String(appState.editingPcTarget) : null;
+    const editingPc = editingId ? appState.labs.flatMap(l => l.pcs).find(p => String(p.id) === editingId) : null;
+    const editingLab = editingPc ? appState.labs.find(l => l.pcs.some(p => String(p.id) === editingId)) : null;
 
     const statusOptions = ['Disponible', 'Ocupada', 'Mantenimiento', 'Baja'];
     const { filtered, total } = this.getFilteredInventoryItems();
@@ -1250,9 +1352,7 @@ const app = {
             <div>
               <label for="inv-cc" class="block font-bold text-slate-600 mb-1">Centro de Cómputo</label>
               <select id="inv-cc" required class="w-full p-2 border border-slate-300 rounded-xl">
-                ${appState.labs.map(l => `
-                  <option value="${l.id}" ${editingLab?.id === l.id ? 'selected' : ''}>${l.id}</option>
-                `).join('')}
+                ${appState.labs.map(l => `<option value="${l.id}" ${editingLab?.id === l.id ? 'selected' : ''}>${l.id}</option>`).join('')}
               </select>
             </div>
             <div>
@@ -1282,9 +1382,7 @@ const app = {
             <div>
               <label for="inv-estatus" class="block font-bold text-slate-600 mb-1">Estatus</label>
               <select id="inv-estatus" required class="w-full p-2 border border-slate-300 rounded-xl">
-                ${statusOptions.map(st => `
-                  <option value="${st}" ${(editingPc?.status || 'Disponible') === st ? 'selected' : ''}>${st}</option>
-                `).join('')}
+                ${statusOptions.map(st => `<option value="${st}" ${(editingPc?.status || 'Disponible') === st ? 'selected' : ''}>${st}</option>`).join('')}
               </select>
             </div>
             <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
@@ -1299,9 +1397,6 @@ const app = {
               ` : ''}
             </div>
           </form>
-          <p class="text-[11px] text-slate-400 mt-3">
-            Marca/modelo y RAM pueden dejarse vacíos mientras se confirma el inventario físico.
-          </p>
         </div>
 
         <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
@@ -1337,9 +1432,7 @@ const app = {
               <select id="inv-filter-cc" onchange="app.setInventoryFilterCC(this.value)"
                 class="w-full p-2 border border-slate-300 rounded-xl bg-white font-semibold">
                 <option value="Todos" ${appState.invFilterCC === 'Todos' ? 'selected' : ''}>Todos</option>
-                ${appState.labs.map(l => `
-                  <option value="${l.id}" ${appState.invFilterCC === l.id ? 'selected' : ''}>${l.id}</option>
-                `).join('')}
+                ${appState.labs.map(l => `<option value="${l.id}" ${appState.invFilterCC === l.id ? 'selected' : ''}>${l.id}</option>`).join('')}
               </select>
             </div>
 
@@ -1349,9 +1442,7 @@ const app = {
                 <select id="inv-filter-status" onchange="app.setInventoryFilterStatus(this.value)"
                   class="flex-1 p-2 border border-slate-300 rounded-xl bg-white font-semibold">
                   <option value="Todos" ${appState.invFilterStatus === 'Todos' ? 'selected' : ''}>Todos</option>
-                  ${statusOptions.map(st => `
-                    <option value="${st}" ${appState.invFilterStatus === st ? 'selected' : ''}>${st}</option>
-                  `).join('')}
+                  ${statusOptions.map(st => `<option value="${st}" ${appState.invFilterStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
                 </select>
                 <button id="inv-clear-filters-btn" type="button" onclick="app.clearInventoryFilters()"
                   title="Limpiar filtros"
@@ -1407,9 +1498,7 @@ const app = {
                 </tr>
               </thead>
               <tbody id="inv-history-body" class="divide-y divide-slate-100">
-                <tr>
-                  <td colspan="6" class="p-4 text-center text-slate-400">Cargando historial desde MySQL...</td>
-                </tr>
+                <tr><td colspan="6" class="p-4 text-center text-slate-400">Cargando historial desde MySQL...</td></tr>
               </tbody>
             </table>
           </div>
@@ -1419,31 +1508,6 @@ const app = {
 
     if (typeof lucide !== 'undefined') lucide.createIcons();
     this.loadInventoryHistory();
-  },
-
-  updateLabCapacity(ccId) {
-    const newCount = parseInt(document.getElementById(`cc-count-${ccId}`).value, 10);
-    if (isNaN(newCount) || newCount < 1 || newCount > 60) return this.toast('Ingresa un número entre 1 y 60.', 'warn');
-    const lab = appState.labs.find(l => l.id === ccId);
-    while (lab.pcs.length < newCount) {
-      const n = lab.pcs.length + 1;
-      lab.pcs.push({
-        id: `${ccId}-PC${n}-${Date.now()}`,
-        codigo: `UV-FCA-${ccId}-${String(n).padStart(3, '0')}`,
-        numero: n,
-        marca: 'Dell OptiPlex 7090',
-        ram: '16 GB',
-        status: 'Disponible',
-        user: null,
-        motivo: ''
-      });
-    }
-    if (lab.pcs.length > newCount) {
-      lab.pcs = lab.pcs.slice(0, newCount);
-    }
-    this.persist();
-    this.renderInventory();
-    this.toast(`Capacidad de ${ccId} actualizada a ${newCount} equipos.`, 'success');
   },
 
   editInventoryPC(ccId, pcId) {
@@ -1487,13 +1551,12 @@ const app = {
     };
 
     try {
-      const url = editingId
-        ? `/api/equipos/${encodeURIComponent(editingId)}`
-        : '/api/equipos';
+      const url = editingId ? `/api/equipos/${encodeURIComponent(editingId)}` : '/api/equipos';
       const method = editingId ? 'PUT' : 'POST';
 
       const res = await fetch(url, {
         method,
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -1504,18 +1567,9 @@ const app = {
       }
 
       appState.editingPcTarget = null;
-      const sincronizado = await this.syncAllFromDB({ silent: true });
+      await this.syncAllFromDB({ silent: true });
       this.renderInventory();
-
-      if (!sincronizado) {
-        return this.toast('El cambio se guardó en MySQL, pero no se pudo refrescar la lista. Recarga la vista.', 'warn');
-      }
-
-      this.toast(
-        editingId ? 'Datos del equipo actualizados en MySQL.' : 'Equipo registrado correctamente en MySQL.',
-        'success'
-      );
-
+      this.toast(editingId ? 'Datos del equipo actualizados en MySQL.' : 'Equipo registrado correctamente en MySQL.', 'success');
     } catch (err) {
       console.error('Error al guardar equipo:', err);
       this.toast('No se pudo conectar con Flask para guardar el equipo.', 'error');
@@ -1545,6 +1599,7 @@ const app = {
     try {
       const res = await fetch(`/api/equipos/${encodeURIComponent(pc.id)}`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -1554,13 +1609,9 @@ const app = {
         return this.toast(data.error || 'No fue posible actualizar el estatus.', 'error');
       }
 
-      const sincronizado = await this.syncAllFromDB({ silent: true });
+      await this.syncAllFromDB({ silent: true });
       this.renderInventory();
-      if (!sincronizado) {
-        return this.toast('El estatus se guardó, pero no se pudo refrescar la lista. Recarga la vista.', 'warn');
-      }
       this.toast(`Estatus de ${pc.codigo} actualizado a ${nuevoEstatus}.`, 'success');
-
     } catch (err) {
       console.error('Error al cambiar estatus del equipo:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
@@ -1572,21 +1623,13 @@ const app = {
     if (!tbody) return;
 
     try {
-      const res = await fetch('/api/equipos/historial');
+      const res = await fetch('/api/equipos/historial', { credentials: 'same-origin' });
       const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Error al cargar historial');
-      }
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Error al cargar historial');
 
       const rows = data.historial || [];
       if (!rows.length) {
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="6" class="p-4 text-center text-slate-400">
-              Aún no hay movimientos registrados en el historial.
-            </td>
-          </tr>
-        `;
+        tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400">Aún no hay movimientos registrados en el historial.</td></tr>`;
         return;
       }
 
@@ -1614,21 +1657,14 @@ const app = {
         </tr>
       `).join('');
     } catch (err) {
-      console.error('Error al cargar historial de inventario:', err);
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="6" class="p-4 text-center text-rose-600">
-            No se pudo cargar el historial desde MySQL.
-          </td>
-        </tr>
-      `;
+      tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-rose-600">No se pudo cargar el historial desde MySQL.</td></tr>`;
     }
   },
 
   async exportInventoryExcel() {
     try {
       this.toast('Generando archivo Excel...', 'info');
-      const res = await fetch('/api/equipos/exportar-excel');
+      const res = await fetch('/api/equipos/exportar-excel', { credentials: 'same-origin' });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || 'No se pudo generar el archivo Excel.');
@@ -1646,13 +1682,12 @@ const app = {
 
       this.toast('Inventario exportado a Excel correctamente.', 'success');
     } catch (err) {
-      console.error('Error al exportar Excel:', err);
       this.toast(err.message || 'Error al exportar el inventario.', 'error');
     }
   },
 
   // =========================================================================
-  // 4. SIMULADOR DE DEMANDA (What-If)
+  // 4. SIMULADOR DE DEMANDA
   // =========================================================================
   renderSimulator() {
     const root = document.getElementById('view-simulator');
@@ -1714,7 +1749,7 @@ const app = {
   },
 
   // =========================================================================
-  // 5. CUBO OLAP INTERACTIVO 3D
+  // 5. CUBO OLAP
   // =========================================================================
   renderOlap() {
     const root = document.getElementById('view-olap');
@@ -1840,7 +1875,7 @@ const app = {
   },
 
   // =========================================================================
-  // 6. TICKETS DE INCIDENTES (Comunicación Admin <-> Servicio Social)
+  // 6. TICKETS DE INCIDENTES
   // =========================================================================
   getTicketPriorityScore(t) {
     const imp = t.importancia === 'Alta' ? 100 : t.importancia === 'Media' ? 50 : 20;
@@ -1876,8 +1911,11 @@ const app = {
           ? 'movido <i data-lucide="zap" class="w-4 h-4 inline-block align-text-bottom text-amber-500"></i>'
           : 'muy pesado <i data-lucide="flame" class="w-4 h-4 inline-block align-text-bottom text-rose-600"></i>';
 
-    const activeSSUser = ssUsers.find(u => u.id === appState.activeSSId) || ssUsers[0];
-    const isCurrentSSLeader = activeSSUser && topWorker && topWorker.attended > 0 && activeSSUser.id === topWorker.id;
+    const activeSSUser =
+      (appState.loggedUser?.rol === 'ServicioSocial' ? appState.loggedUser : null) ||
+      ssUsers.find(u => String(u.id) === String(appState.activeSSId)) ||
+      ssUsers[0];
+    const isCurrentSSLeader = activeSSUser && topWorker && topWorker.attended > 0 && String(activeSSUser.id) === String(topWorker.id);
 
     root.innerHTML = `
       <div class="space-y-5">
@@ -1887,11 +1925,9 @@ const app = {
               <span class="px-2.5 py-0.5 rounded-full bg-uvblue-100 text-uvblue-800 text-[11px] font-bold">PANEL SERVICIO SOCIAL</span>
               <h2 class="text-lg font-black text-uvblue-900 mt-1">El día está ${dayMood} (${activeTickets.length} tickets activos)</h2>
             </div>
-            <div class="text-xs">
-              <label class="font-bold text-slate-500 block mb-1">Tu sesión de Servicio Social:</label>
-              <select onchange="app.setActiveSS(this.value)" class="p-2 border border-slate-300 rounded-xl font-bold text-uvblue-900">
-                ${ssUsers.map(u => `<option value="${u.id}" ${activeSSUser?.id === u.id ? 'selected' : ''}>${u.nombre} (${u.seccion || u.horario || 'Sin horario'})</option>`).join('')}
-              </select>
+            <div class="text-xs bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200">
+              <span class="font-bold text-slate-500 block">Sesión activa:</span>
+              <span class="font-black text-uvblue-900">${activeSSUser?.nombre || 'Servicio Social'}</span>
             </div>
           </div>
 
@@ -2099,14 +2135,10 @@ const app = {
     }
   },
 
-  setActiveSS(id) { appState.activeSSId = id; this.persist(); this.renderTickets(); },
-
   async adminCreateTicket(e) {
     e.preventDefault();
     const creadoPorId = appState.loggedUser?.id ? Number(appState.loggedUser.id) : null;
-    if (!creadoPorId) {
-      return this.toast('Inicia sesión nuevamente para crear tickets.', 'error');
-    }
+    if (!creadoPorId) return this.toast('Inicia sesión nuevamente para crear tickets.', 'error');
 
     const payload = {
       ubicacion: document.getElementById('adm-tkt-ubic').value.trim(),
@@ -2123,14 +2155,12 @@ const app = {
     try {
       const res = await fetch('/api/tickets', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo crear el ticket en MySQL.', 'error');
-      }
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo crear el ticket en MySQL.', 'error');
 
       e.target.reset();
       appState.topAlertDismissed = false;
@@ -2139,7 +2169,6 @@ const app = {
       this.renderNav();
       this.toast(`Ticket ${data.folio} creado y guardado en MySQL.`, 'success');
     } catch (err) {
-      console.error('Error al crear ticket:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
@@ -2152,20 +2181,17 @@ const app = {
     try {
       const res = await fetch(`/api/tickets/${encodeURIComponent(t.dbId)}/nota`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mensaje_admin })
       });
       const data = await res.json();
-
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo guardar la nota.', 'error');
-      }
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo guardar la nota.', 'error');
 
       await this.syncAllFromDB({ silent: true });
       this.renderTickets();
       this.toast(`Nota guardada en ${t.id}.`, 'info');
     } catch (err) {
-      console.error('Error al guardar nota:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
@@ -2176,20 +2202,17 @@ const app = {
 
     try {
       const res = await fetch(`/api/tickets/${encodeURIComponent(t.dbId)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        credentials: 'same-origin'
       });
       const data = await res.json();
-
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo eliminar el ticket.', 'error');
-      }
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo eliminar el ticket.', 'error');
 
       await this.syncAllFromDB({ silent: true });
       this.renderTickets();
       this.renderNav();
       this.toast(`Ticket ${t.id} eliminado de MySQL.`, 'warn');
     } catch (err) {
-      console.error('Error al eliminar ticket:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
@@ -2206,21 +2229,18 @@ const app = {
     try {
       const res = await fetch(`/api/tickets/${encodeURIComponent(t.dbId)}/tomar`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ atendido_por_id: Number(activeSS.id) })
       });
       const data = await res.json();
-
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo tomar el ticket.', 'error');
-      }
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo tomar el ticket.', 'error');
 
       await this.syncAllFromDB({ silent: true });
       this.renderTickets();
       this.updateTopAlertBanner();
       this.toast(`Has tomado el ticket ${t.id}.`, 'info');
     } catch (err) {
-      console.error('Error al tomar ticket:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
@@ -2240,6 +2260,7 @@ const app = {
     try {
       const res = await fetch(`/api/tickets/${encodeURIComponent(t.dbId)}/atender`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           trabajo_realizado: work,
@@ -2247,16 +2268,12 @@ const app = {
         })
       });
       const data = await res.json();
-
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo reportar el ticket como atendido.', 'error');
-      }
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo reportar el ticket como atendido.', 'error');
 
       await this.syncAllFromDB({ silent: true });
       this.renderTickets();
       this.toast(`Ticket ${t.id} enviado al Administrador para validación.`, 'success');
     } catch (err) {
-      console.error('Error al marcar ticket atendido:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
@@ -2268,21 +2285,18 @@ const app = {
     try {
       const res = await fetch(`/api/tickets/${encodeURIComponent(t.dbId)}/validar`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accion: 'finalizar' })
       });
       const data = await res.json();
-
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo finalizar el ticket.', 'error');
-      }
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo finalizar el ticket.', 'error');
 
       await this.syncAllFromDB({ silent: true });
       this.renderTickets();
       this.renderNav();
       this.toast(`Ticket ${t.id} finalizado en MySQL.`, 'success');
     } catch (err) {
-      console.error('Error al finalizar ticket:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
@@ -2294,20 +2308,17 @@ const app = {
     try {
       const res = await fetch(`/api/tickets/${encodeURIComponent(t.dbId)}/validar`, {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accion: 'devolver' })
       });
       const data = await res.json();
-
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo devolver el ticket.', 'error');
-      }
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo devolver el ticket.', 'error');
 
       await this.syncAllFromDB({ silent: true });
       this.renderTickets();
       this.toast(`Ticket ${t.id} devuelto a Servicio Social.`, 'warn');
     } catch (err) {
-      console.error('Error al devolver ticket:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
@@ -2366,7 +2377,7 @@ const app = {
   },
 
   // =========================================================================
-  // 8. GESTIÓN DE USUARIOS (CRUD Exclusivo Admin — Género Liz/Lucio)
+  // 8. GESTIÓN DE USUARIOS
   // =========================================================================
   renderUsers() {
     const root = document.getElementById('view-users');
@@ -2468,15 +2479,13 @@ const app = {
     const genero = document.getElementById('u-genero')?.value.trim() || 'Masculino';
     const programa = document.getElementById('u-programa')?.value.trim() || '';
     const correo = document.getElementById('u-correo')?.value.trim() || '';
-    const seccion =
-      document.getElementById('u-seccion')?.value.trim() ||
-      document.getElementById('u-horario')?.value.trim() ||
-      '';
+    const seccion = document.getElementById('u-seccion')?.value.trim() || '';
     const password = document.getElementById('usr-password')?.value.trim() || '';
 
     try {
       const res = await fetch('/api/usuarios', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           rol,
@@ -2513,7 +2522,8 @@ const app = {
 
     try {
       const res = await fetch(`/api/usuarios/${encodeURIComponent(id)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        credentials: 'same-origin'
       });
       const data = await res.json();
 
@@ -2525,13 +2535,12 @@ const app = {
       this.renderUsers();
       this.toast(data.message || 'Usuario eliminado.', 'warn');
     } catch (err) {
-      console.error('Error al eliminar usuario:', err);
       this.toast('Error de conexión con el servidor Flask.', 'error');
     }
   },
 
   // =========================================================================
-  // 9. DECISIONES OPERATIVAS (Último módulo del Admin)
+  // 9. DECISIONES OPERATIVAS
   // =========================================================================
   renderDecisions() {
     const root = document.getElementById('view-decisions');
@@ -2565,18 +2574,12 @@ const app = {
   },
 
   // =========================================================================
-  // 10. DOCENTE: REPORTAR INCIDENCIA EN AULA (CRUD + Liz/Lucio)
+  // 10. DOCENTE: REPORTAR INCIDENCIA EN AULA
   // =========================================================================
   getActiveTeacher() {
+    if (appState.loggedUser?.rol === 'Docente') return appState.loggedUser;
     const docentes = appState.users.filter(u => u.rol === 'Docente');
-    return docentes.find(d => d.id === appState.activeTeacherId) || docentes[0] || { nombre: 'Docente FCA', genero: 'Femenino' };
-  },
-
-  setActiveTeacher(id) {
-    appState.activeTeacherId = id;
-    this.persist();
-    if (appState.activeTab === 'teacher-tickets') this.renderTeacherTickets();
-    if (appState.activeTab === 'teacher-history') this.renderTeacherHistory();
+    return docentes.find(d => String(d.id) === String(appState.activeTeacherId)) || docentes[0] || { nombre: 'Docente FCA', genero: 'Femenino' };
   },
 
   findKnowledgeMatch(categoria, texto = '') {
@@ -2591,7 +2594,6 @@ const app = {
     const root = document.getElementById('view-teacher-tickets');
     const teacher = this.getActiveTeacher();
     const mascot = MascotsUV.getByGender(teacher.genero);
-    const docentes = appState.users.filter(u => u.rol === 'Docente');
     const myTickets = appState.tickets.filter(t => t.creadoPor === 'Docente');
     const submitted = appState.lastTeacherSubmittedTicket;
     const match = this.findKnowledgeMatch(submitted?.categoria || 'Proyector / HDMI', submitted?.descripcion || '');
@@ -2608,9 +2610,9 @@ const app = {
               <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-uvgreen-100 text-uvgreen-800 font-bold">
                 ${submitted ? `<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Ticket ${submitted.id} enviado a Admin y Servicio Social` : 'Recomendación Inteligente del Histórico'}
               </span>
-              <select onchange="app.setActiveTeacher(this.value)" class="p-1.5 border border-slate-300 rounded-lg text-[11px] font-bold bg-white">
-                ${docentes.map(d => `<option value="${d.id}" ${d.id === teacher.id ? 'selected' : ''}>${d.nombre} (${d.genero === 'Femenino' ? 'Liz' : 'Lucio'})</option>`).join('')}
-              </select>
+              <span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-uvblue-900">
+                ${teacher.nombre}
+              </span>
             </div>
             <h3 class="text-base font-black text-uvblue-900">
               ¡Hola, ${teacher.nombre}! Soy ${mascot.name}. ${submitted ? `Mientras llega Servicio Social a ${submitted.ubicacion}, te sugiero intentar esto:` : 'Esto recomienda el histórico:'}
@@ -2695,9 +2697,7 @@ const app = {
       this.getActiveTeacher();
     const creadoPorId = Number(teacher?.id || appState.loggedUser?.id);
 
-    if (!creadoPorId) {
-      return this.toast('Inicia sesión nuevamente para enviar el reporte.', 'error');
-    }
+    if (!creadoPorId) return this.toast('Inicia sesión nuevamente para enviar el reporte.', 'error');
 
     const ubicacion = document.getElementById('doc-tkt-ubic').value.trim();
     const categoria = document.getElementById('doc-tkt-cat').value;
@@ -2713,6 +2713,7 @@ const app = {
     try {
       const res = await fetch('/api/tickets', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ubicacion,
@@ -2725,17 +2726,9 @@ const app = {
         })
       });
       const data = await res.json();
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo registrar la incidencia en MySQL.', 'error');
 
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo registrar la incidencia en MySQL.', 'error');
-      }
-
-      appState.lastTeacherSubmittedTicket = {
-        id: data.folio,
-        ubicacion,
-        categoria,
-        descripcion: descBase
-      };
+      appState.lastTeacherSubmittedTicket = { id: data.folio, ubicacion, categoria, descripcion: descBase };
       appState.topAlertDismissed = false;
 
       await this.syncAllFromDB({ silent: true });
@@ -2743,7 +2736,6 @@ const app = {
       this.renderTeacherTickets();
       this.toast(`Ticket ${data.folio} enviado a Docente Encargado y Servicio Social.`, 'success');
     } catch (err) {
-      console.error('Error al guardar ticket docente:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
@@ -2754,32 +2746,28 @@ const app = {
 
     try {
       const res = await fetch(`/api/tickets/${encodeURIComponent(t.dbId)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        credentials: 'same-origin'
       });
       const data = await res.json();
-
-      if (!res.ok || !data.ok) {
-        return this.toast(data.error || 'No se pudo eliminar el ticket.', 'error');
-      }
+      if (!res.ok || !data.ok) return this.toast(data.error || 'No se pudo eliminar el ticket.', 'error');
 
       await this.syncAllFromDB({ silent: true });
       this.renderNav();
       this.renderTeacherTickets();
       this.toast(`Ticket ${t.id} eliminado de MySQL.`, 'warn');
     } catch (err) {
-      console.error('Error al eliminar ticket docente:', err);
       this.toast('No se pudo conectar con Flask.', 'error');
     }
   },
 
   // =========================================================================
-  // 11. DOCENTE: MÓDULO HISTÓRICO (Con alternancia Liz / Lucio)
+  // 11. DOCENTE: MÓDULO HISTÓRICO
   // =========================================================================
   renderTeacherHistory() {
     const root = document.getElementById('view-teacher-history');
     const teacher = this.getActiveTeacher();
     const mascot = MascotsUV.getByGender(teacher.genero);
-    const docentes = appState.users.filter(u => u.rol === 'Docente');
     const cats = ['Todas', ...new Set(appState.knowledgeBase.map(k => k.categoria))];
     const q = (appState.teacherHistorySearch || '').toLowerCase();
 
@@ -2799,9 +2787,9 @@ const app = {
           <div class="flex-1 space-y-3 w-full">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="px-2.5 py-0.5 rounded-full bg-uvgreen-100 text-uvgreen-800 text-[10px] font-bold">BASE DE CONOCIMIENTO — FCA REGIÓN XALAPA</span>
-              <select onchange="app.setActiveTeacher(this.value)" class="p-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white">
-                ${docentes.map(d => `<option value="${d.id}" ${d.id === teacher.id ? 'selected' : ''}>${d.nombre} (${d.genero === 'Femenino' ? 'Mujer · Liz' : 'Hombre · Lucio'})</option>`).join('')}
-              </select>
+              <span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-uvblue-900">
+                ${teacher.nombre}
+              </span>
             </div>
             <div>
               <h2 class="text-lg font-black text-uvblue-900">Histórico de Incidencias y Sugerencias del Docente Encargado</h2>
@@ -2871,66 +2859,43 @@ const app = {
   },
 
   // =========================================================================
-  // 13. MI PERFIL (Estudiante y Docente: solo Sección, Horario y Contraseña)
+  // 13. MI PERFIL (Exclusivo para la cuenta autenticada en sesión)
   // =========================================================================
   getActiveProfileUser() {
-    const roleUsers = appState.users.filter(u => u.rol === appState.role);
-    if (appState.role === 'Docente') {
-      return roleUsers.find(u => u.id === appState.activeTeacherId) || roleUsers[0];
-    }
-    return roleUsers.find(u => u.id === appState.activeStudentId) || roleUsers[0];
-  },
-
-  setActiveProfileUser(id) {
-    if (appState.role === 'Docente') appState.activeTeacherId = id;
-    else appState.activeStudentId = id;
-    this.persist();
-    this.renderProfile();
+    if (!appState.loggedUser) return null;
+    const synced = appState.users.find(u => String(u.id) === String(appState.loggedUser.id));
+    return synced ? { ...appState.loggedUser, ...synced } : appState.loggedUser;
   },
 
   renderProfile() {
     const root = document.getElementById('view-profile');
-    const roleUsers = appState.users.filter(u => u.rol === appState.role);
     const user = this.getActiveProfileUser();
     if (!user) {
-      root.innerHTML = `<div class="bg-white p-5 rounded-2xl border text-xs text-slate-500">No hay usuarios registrados para este perfil.</div>`;
+      root.innerHTML = `<div class="bg-white p-5 rounded-2xl border text-xs text-slate-500">Inicia sesión para consultar y editar tu perfil.</div>`;
       return;
     }
 
-    // Cargar exclusivamente los datos del usuario autenticado en sesión
-function cargarMiPerfil() {
-    const sesion = JSON.parse(localStorage.getItem('dss_usuario_sesion') || 'null');
-    if (!sesion || !sesion.id) return;
-
-    // Si existe algún selector de usuarios en el DOM, ocultarlo y vaciarlo
-    const selectOtroUsuario = document.querySelector('#perfil-usuario-select, select[data-perfil-selector]');
-    if (selectOtroUsuario) {
-        selectOtroUsuario.innerHTML = '';
-        selectOtroUsuario.style.display = 'none';
+    const esFemenino = String(user.genero || '').trim().toLowerCase() === 'femenino';
+    const mascotaNombre = esFemenino ? 'Liz' : 'Lucio';
+    let mascotaSVG = '';
+    if (typeof MascotsUV !== 'undefined') {
+      mascotaSVG = typeof MascotsUV.getByGender === 'function'
+        ? (MascotsUV.getByGender(esFemenino ? 'Femenino' : 'Masculino')?.svg || '')
+        : (esFemenino ? MascotsUV.getLizSVG?.() : MascotsUV.getLucioSVG?.()) || '';
     }
-
-    // Rellenar los campos solo con los datos del usuario logueado
-    document.getElementById('perfil-nombre').value = sesion.nombre || '';
-    document.getElementById('perfil-matricula').value = sesion.matricula || '';
-    document.getElementById('perfil-programa').value = sesion.programa_educativo || '';
-    document.getElementById('perfil-rol').value = sesion.rol || '';
-    document.getElementById('perfil-seccion').value = sesion.seccion || '';
-    document.getElementById('perfil-horario').value = sesion.horario || '';
-}
 
     root.innerHTML = `
       <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm max-w-2xl mx-auto space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
             <span class="px-2.5 py-0.5 rounded-full bg-uvblue-100 text-uvblue-800 text-[10px] font-bold uppercase">Mi Perfil · ${user.rol}</span>
-            <h2 class="text-base font-black text-uvblue-900 mt-1">Configuración de Cuenta</h2>
+            <h2 class="text-base font-black text-uvblue-900 mt-1">Configuración de Cuenta (${user.nombre})</h2>
             <p class="text-xs text-slate-500">Solo puedes modificar tu sección, horario y contraseña. Para otros cambios, acude con el Docente Encargado.</p>
           </div>
-          ${roleUsers.length > 1 ? `
-            <select onchange="app.setActiveProfileUser(this.value)" class="p-2 border border-slate-300 rounded-xl text-xs font-bold bg-slate-50">
-              ${roleUsers.map(u => `<option value="${u.id}" ${u.id === user.id ? 'selected' : ''}>${u.nombre}</option>`).join('')}
-            </select>
-          ` : ''}
+          <div class="flex items-center gap-2 bg-uvblue-50 px-3 py-1.5 rounded-xl border border-uvblue-200">
+            <div class="w-10 h-10 flex items-center justify-center shrink-0 overflow-hidden">${mascotaSVG}</div>
+            <span class="text-[11px] font-bold text-uvblue-900">${mascotaNombre}</span>
+          </div>
         </div>
 
         <form onsubmit="app.saveMyProfile(event)" class="space-y-4 text-xs">
@@ -2945,7 +2910,7 @@ function cargarMiPerfil() {
             </div>
             <div>
               <label class="font-bold text-slate-500 block mb-1">Programa Educativo (Solo lectura)</label>
-              <input value="${user.programa || ''}" disabled class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-100 text-slate-500 cursor-not-allowed" />
+              <input value="${user.programa || user.programa_educativo || ''}" disabled class="w-full p-2.5 border border-slate-200 rounded-xl bg-slate-100 text-slate-500 cursor-not-allowed" />
             </div>
             <div>
               <label class="font-bold text-slate-500 block mb-1">Rol Institucional (Solo lectura)</label>
@@ -2998,11 +2963,11 @@ function cargarMiPerfil() {
   },
 
   // =========================================================================
-  // 14. CONEXIÓN CON PYTHON / MYSQL (Login, Usuarios y Mi Perfil)
+  // 14. CONEXIÓN CON PYTHON / MYSQL
   // =========================================================================
   async syncUsersFromDB() {
     try {
-      const res = await fetch('/api/usuarios');
+      const res = await fetch('/api/usuarios', { credentials: 'same-origin' });
       if (!res.ok) return;
       const dbUsers = await res.json();
       if (Array.isArray(dbUsers) && dbUsers.length > 0) {
@@ -3027,7 +2992,7 @@ function cargarMiPerfil() {
     const silent = options.silent === true;
 
     try {
-      const res = await fetch('/api/estado-general', { cache: 'no-store' });
+      const res = await fetch('/api/estado-general', { cache: 'no-store', credentials: 'same-origin' });
       const data = await res.json();
 
       if (!res.ok || !data.ok) {
@@ -3144,14 +3109,6 @@ document.addEventListener('DOMContentLoaded', () => {
       submitBtn.onclick = (e) => app.handleLogin(e);
     }
   }
-
-  function limpiarCachePerfiles() {
-    // Eliminar cualquier lista de usuarios guardada previamente en el navegador
-    localStorage.removeItem('usuarios');
-    localStorage.removeItem('dss_usuarios');
-    localStorage.removeItem('dss_usuario_sesion');
-    sessionStorage.clear();
-}
 
   document.querySelectorAll('button').forEach((btn) => {
     if (btn.textContent.trim().includes('Salir') || btn.getAttribute('onclick')?.includes('logout')) {
