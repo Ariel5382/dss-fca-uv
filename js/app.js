@@ -1,4 +1,4 @@
-// Lógica Principal DSS Centros de Cómputo FCA - UV (100% JavaScript)
+// Lógica Principal DSS Centros de Cómputo FCA - UV 
 let appState = loadState();
 let clockInterval = null;
 
